@@ -16,6 +16,8 @@ struct ProofView: View {
     @State private var photo: PhotosPickerItem?
     @State private var runs = 0
     @State private var passed = 0
+    @State private var batchRemaining = 0
+    @State private var timings: [Double] = []
     private let samples = [
         ["SYNTHETIC SAMPLE", "Amount: 12.50", "Distance: 3.2", "Duration: 16", "Label: BLUE"],
         ["SYNTHETIC SAMPLE", "Amount: 7.25", "Distance: 1.1", "Duration: 9", "Label: GREEN"],
@@ -28,22 +30,25 @@ struct ProofView: View {
                     Text("OCR Proof").font(.largeTitle.bold())
                     Text("On-device recognition and timing").foregroundStyle(.secondary)
                     HStack {
-                        Button("Run test") {
-                            let expected = samples[runs % samples.count]
-                            let started = ProcessInfo.processInfo.systemUptime
-                            analyze(OCRProof.image(expected), expected: expected, started: started)
-                        }.buttonStyle(.borderedProminent)
+                        Button("Run test") { runSample() }.buttonStyle(.borderedProminent)
+                        Button("Run 12") {
+                            runs = 0
+                            passed = 0
+                            timings = []
+                            batchRemaining = 12
+                            runSample()
+                        }.buttonStyle(.bordered)
                         PhotosPicker(selection: $photo, matching: .images) {
                             Label("Import", systemImage: "photo")
                         }.buttonStyle(.bordered)
-                    }.disabled(working)
+                    }.disabled(working || batchRemaining > 0)
                     if let image {
                         Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 300).clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         if working { ProgressView("Recognizing…") }
                         else if let result {
-                            Text(imported ? "Recognition result" : result.matched ? "PASS" : "FAIL / TIMEOUT")
+                            Text(imported ? "Recognition result" : result.matched ? "PASS" : result.elapsedMs >= 2000 ? "TIMEOUT" : "TEXT MISMATCH")
                                 .font(.title2.bold()).foregroundStyle(imported ? Color.primary : result.matched ? .green : .orange)
                             Text(String(format: "%.0f ms", result.elapsedMs)).font(.title.monospacedDigit())
                             Text(result.recognized).font(.body.monospaced()).textSelection(.enabled)
@@ -51,6 +56,9 @@ struct ProofView: View {
                     }.padding().frame(maxWidth: .infinity, alignment: .leading)
                      .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                     Text("\(passed)/\(runs) synthetic tests passed").font(.headline.monospacedDigit())
+                    if !timings.isEmpty {
+                        Text(String(format: "Mean %.0f ms · Worst %.0f ms", timings.reduce(0,+)/Double(timings.count), timings.max() ?? 0)).font(.caption.monospacedDigit())
+                    }
                     Text("Local test only. No cross-app capture or recommendations. Imported images stay in memory.").font(.caption).foregroundStyle(.secondary)
                 }.padding()
             }.navigationTitle("Recognition lab").navigationBarTitleDisplayMode(.inline)
@@ -62,6 +70,11 @@ struct ProofView: View {
                 }
             }
         }
+    }
+    @MainActor private func runSample() {
+        let expected = samples[runs % samples.count]
+        let started = ProcessInfo.processInfo.systemUptime
+        analyze(OCRProof.image(expected), expected: expected, started: started)
     }
     @MainActor private func analyze(_ source: UIImage, expected: [String], started: TimeInterval) {
         guard let cg = source.cgImage else { return }
@@ -102,7 +115,17 @@ struct ProofView: View {
         working = false
         if !expected.isEmpty {
             runs += 1
+            timings.append(output.elapsedMs)
             if output.matched { passed += 1 }
+            if batchRemaining > 0 {
+                batchRemaining -= 1
+                if batchRemaining > 0 {
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 120_000_000)
+                        if batchRemaining > 0 && !working { runSample() }
+                    }
+                }
+            }
         }
     }
 }

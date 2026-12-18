@@ -25,7 +25,7 @@ enum OCRProof {
 
     static func read(_ image: CGImage, orientation: CGImagePropertyOrientation = .up, expected: [String], started: TimeInterval) -> ProofResult {
         let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .fast
+        request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
         request.recognitionLanguages = ["en-US"]
         do {
@@ -33,7 +33,8 @@ enum OCRProof {
             let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
             let ms = (ProcessInfo.processInfo.systemUptime - started)*1000
             let normalize: (String) -> String = { $0.lowercased().filter { !$0.isWhitespace } }
-            let matched = !expected.isEmpty && expected.allSatisfy { normalize(text).contains(normalize($0)) }
+            let actualLines = Set(text.components(separatedBy: .newlines).map(normalize))
+            let matched = !expected.isEmpty && Set(expected.map(normalize)) == actualLines
             return ProofResult(recognized: text, elapsedMs: ms, matched: matched && ms < 2000)
         } catch {
             return ProofResult(recognized: "Recognition failed", elapsedMs: (ProcessInfo.processInfo.systemUptime-started)*1000, matched: false)
