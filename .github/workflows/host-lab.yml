@@ -1,0 +1,36 @@
+name: Isolated LiveContainer host packaging proof
+on:
+  push:
+    branches: [lab/livecontainer-native-replaykit]
+    paths: ['host-lab/**', '.github/workflows/host-lab.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile generic broadcast extension
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/OCRProof.xcodeproj -scheme OCRProof -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/proof" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          EXT="$RUNNER_TEMP/proof/Build/Products/Release-iphoneos/OCRProof.app/PlugIns/CaptureBroadcast.appex"
+          test -f "$EXT/CaptureBroadcast"
+          xcrun vtool -show-build "$EXT/CaptureBroadcast"
+          xcrun lipo -archs "$EXT/CaptureBroadcast" | grep -w arm64
+      - name: Pin upstream and assemble reversible offline proof
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          curl --fail --location --retry 3 'https://github.com/LiveContainer/LiveContainer/releases/download/3.8.0/LiveContainer.ipa' -o out/upstream-3.8.0.ipa
+          EXT="$RUNNER_TEMP/proof/Build/Products/Release-iphoneos/OCRProof.app/PlugIns/CaptureBroadcast.appex"
+          python3 host-lab/package.py out/upstream-3.8.0.ipa "$EXT" out/LiveContainer-3.8.0-CaptureLab-UNSIGNED-DO-NOT-INSTALL.ipa --sha256 b6fea95e30083382e29ffef88fa1aaa40b5069e1112e5307d490dab04648bba6
+          cp host-lab/README.md out/README.md
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/LiveContainer/LiveContainer/e370a92dfc03ce109ebce00ed4a7cfc64ad1c801/LICENSE' -o out/UPSTREAM-LICENSE.txt
+          (cd out && shasum -a 256 *.ipa > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-lab-unsigned-not-for-installation
+          path: out/
+          retention-days: 3
