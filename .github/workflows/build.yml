@@ -19,6 +19,7 @@ jobs:
           mkdir -p Payload
           cp -R "$RUNNER_TEMP/proof/Build/Products/Release-iphoneos/OCRProof.app" Payload/
           test -f Payload/OCRProof.app/OCRProof
+          test -f Payload/OCRProof.app/PlugIns/CaptureBroadcast.appex/CaptureBroadcast
           zip -qry OCRProof-unsigned.ipa Payload
           shasum -a 256 OCRProof-unsigned.ipa > OCRProof-unsigned.ipa.sha256
       - uses: actions/upload-artifact@v4

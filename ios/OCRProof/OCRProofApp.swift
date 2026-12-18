@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import PhotosUI
 import ImageIO
+import ReplayKit
 
 @main
 struct OCRProofApp: App {
@@ -29,6 +30,12 @@ struct ProofView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("OCR Proof").font(.largeTitle.bold())
                     Text("On-device recognition and timing").foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Cross-app capture experiment").font(.headline)
+                        Text("Start the system broadcast, then switch to the separate test note. No recording saved or transmitted.").font(.caption)
+                        CapturePicker().frame(width: 64, height: 56)
+                    }.padding().frame(maxWidth: .infinity, alignment: .leading)
+                     .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                     HStack {
                         Button("Run test") { runSample() }.buttonStyle(.borderedProminent)
                         Button("Run 12") {
@@ -128,4 +135,14 @@ struct ProofView: View {
             }
         }
     }
+}
+
+struct CapturePicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> RPSystemBroadcastPickerView {
+        let picker = RPSystemBroadcastPickerView(frame: .zero)
+        picker.preferredExtension = "com.ocrproof.capturelab.broadcast"
+        picker.showsMicrophoneButton = false
+        return picker
+    }
+    func updateUIView(_ uiView: RPSystemBroadcastPickerView, context: Context) {}
 }
