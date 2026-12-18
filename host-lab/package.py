@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generic consent-based ReplayKit downstream package experiment, AGPL-3.0."""
-import argparse, hashlib, json, plistlib, zipfile
+import argparse, hashlib, json, plistlib, shutil, zipfile
 from pathlib import Path
 p=argparse.ArgumentParser()
 p.add_argument("original",type=Path); p.add_argument("extension",type=Path)
@@ -32,9 +32,9 @@ with zipfile.ZipFile(a.original) as src:
             rel=f.relative_to(a.extension).as_posix()
             assert "_CodeSignature" not in rel and rel!="embedded.mobileprovision"
             additions[prefix+rel]=plistlib.dumps(extension,fmt=plistlib.FMT_BINARY) if rel=="Info.plist" else f.read_bytes()
-    with zipfile.ZipFile(a.output,"w",compression=zipfile.ZIP_DEFLATED) as dst:
-        for info in src.infolist():
-            dst.writestr(info,src.read(info.filename))
+    assert a.original.resolve()!=a.output.resolve()
+    shutil.copyfile(a.original,a.output)
+    with zipfile.ZipFile(a.output,"a",compression=zipfile.ZIP_DEFLATED) as dst:
         for n,data in additions.items():
             info=zipfile.ZipInfo(n)
             info.create_system=3
@@ -45,6 +45,7 @@ with zipfile.ZipFile(a.original) as src:
         assert dst.testzip() is None
         assert set(dst.namelist())-set(names)==set(additions)
         assert all(dst.read(n)==src.read(n) for n in names), "Original bytes changed"
+        assert all(dst.getinfo(n).external_attr==src.getinfo(n).external_attr and dst.getinfo(n).header_offset==src.getinfo(n).header_offset for n in names), "Original entry metadata changed"
         for n in additions: assert dst.read(n)==additions[n]
         manifest={"upstream_sha256":a.sha256,"candidate_sha256":sha(a.output.read_bytes()),"original_entries_unchanged":len(names),"added_entries":sorted(additions),"host_bundle_id":host["CFBundleIdentifier"],"host_version":host["CFBundleShortVersionString"],"host_build":host["CFBundleVersion"],"host_extensions":[n for n in names if n.startswith(root+"PlugIns/") and n.endswith(".appex/Info.plist")],"capture_bundle_id":extension["CFBundleIdentifier"],"capture_extension_point":extension["NSExtension"]["NSExtensionPointIdentifier"],"signing":"NOT SIGNED OR DEVICE VERIFIED; DO NOT INSTALL","upstream_source":"https://github.com/LiveContainer/LiveContainer/tree/e370a92dfc03ce109ebce00ed4a7cfc64ad1c801"}
         print(json.dumps(manifest,indent=2))
