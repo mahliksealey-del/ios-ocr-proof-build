@@ -1,0 +1,108 @@
+import SwiftUI
+import UIKit
+import PhotosUI
+import ImageIO
+
+@main
+struct OCRProofApp: App {
+    var body: some Scene { WindowGroup { ProofView() } }
+}
+struct ProofView: View {
+    @State private var image: UIImage?
+    @State private var result: ProofResult?
+    @State private var working = false
+    @State private var imported = false
+    @State private var token = UUID()
+    @State private var photo: PhotosPickerItem?
+    @State private var runs = 0
+    @State private var passed = 0
+    private let samples = [
+        ["SYNTHETIC SAMPLE", "Amount: 12.50", "Distance: 3.2", "Duration: 16", "Label: BLUE"],
+        ["SYNTHETIC SAMPLE", "Amount: 7.25", "Distance: 1.1", "Duration: 9", "Label: GREEN"],
+        ["SYNTHETIC SAMPLE", "Amount: 15.00", "Distance: 8.4", "Duration: 31", "Label: ORANGE"]
+    ]
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("OCR Proof").font(.largeTitle.bold())
+                    Text("On-device recognition and timing").foregroundStyle(.secondary)
+                    HStack {
+                        Button("Run test") {
+                            let expected = samples[runs % samples.count]
+                            let started = ProcessInfo.processInfo.systemUptime
+                            analyze(OCRProof.image(expected), expected: expected, started: started)
+                        }.buttonStyle(.borderedProminent)
+                        PhotosPicker(selection: $photo, matching: .images) {
+                            Label("Import", systemImage: "photo")
+                        }.buttonStyle(.bordered)
+                    }.disabled(working)
+                    if let image {
+                        Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 300).clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        if working { ProgressView("Recognizing…") }
+                        else if let result {
+                            Text(imported ? "Recognition result" : result.matched ? "PASS" : "FAIL / TIMEOUT")
+                                .font(.title2.bold()).foregroundStyle(imported ? Color.primary : result.matched ? .green : .orange)
+                            Text(String(format: "%.0f ms", result.elapsedMs)).font(.title.monospacedDigit())
+                            Text(result.recognized).font(.body.monospaced()).textSelection(.enabled)
+                        } else { Text("Start with a synthetic sample.").foregroundStyle(.secondary) }
+                    }.padding().frame(maxWidth: .infinity, alignment: .leading)
+                     .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                    Text("\(passed)/\(runs) synthetic tests passed").font(.headline.monospacedDigit())
+                    Text("Local test only. No cross-app capture or recommendations. Imported images stay in memory.").font(.caption).foregroundStyle(.secondary)
+                }.padding()
+            }.navigationTitle("Recognition lab").navigationBarTitleDisplayMode(.inline)
+        }.onChange(of: photo) { value in
+            guard let value else { return }
+            Task {
+                if let data = try? await value.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                    analyze(image, expected: [], started: ProcessInfo.processInfo.systemUptime)
+                }
+            }
+        }
+    }
+    @MainActor private func analyze(_ source: UIImage, expected: [String], started: TimeInterval) {
+        guard let cg = source.cgImage else { return }
+        let id = UUID()
+        token = id
+        image = source
+        result = nil
+        working = true
+        imported = expected.isEmpty
+        let orientation: CGImagePropertyOrientation
+        switch source.imageOrientation {
+        case .up: orientation = .up
+        case .down: orientation = .down
+        case .left: orientation = .left
+        case .right: orientation = .right
+        case .upMirrored: orientation = .upMirrored
+        case .downMirrored: orientation = .downMirrored
+        case .leftMirrored: orientation = .leftMirrored
+        case .rightMirrored: orientation = .rightMirrored
+        @unknown default: orientation = .up
+        }
+        Task { @MainActor in
+            let remaining = max(0, 2 - (ProcessInfo.processInfo.systemUptime-started))
+            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+            guard token == id, working else { return }
+            finish(ProofResult(recognized: "Deadline exceeded", elapsedMs: (ProcessInfo.processInfo.systemUptime-started)*1000, matched: false), expected: expected)
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let output = OCRProof.read(cg, orientation: orientation, expected: expected, started: started)
+            DispatchQueue.main.async {
+                guard token == id, working else { return }
+                finish(output, expected: expected)
+            }
+        }
+    }
+    @MainActor private func finish(_ output: ProofResult, expected: [String]) {
+        result = output
+        working = false
+        if !expected.isEmpty {
+            runs += 1
+            if output.matched { passed += 1 }
+        }
+    }
+}

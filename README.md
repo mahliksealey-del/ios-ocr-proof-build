@@ -1,2 +1,2 @@
-# ios-ocr-proof-build
-Generic iOS on-device text recognition and timing demonstration; synthetic test images only.
+# iOS OCR proof
+Generic, standalone synthetic-image recognition demonstration using Apple Vision. Measures local recognition time and exact sample field matches with a two-second recommendation deadline. No production logic, private datasets, third-party app integration, cloud calls or account access. Imported images are processed locally in memory. Unsigned build must be signed using an authorized iPhone deployment method.
