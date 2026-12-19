@@ -1,0 +1,28 @@
+workflows:
+  unsigned-replaykit-proof:
+    name: Unsigned iOS ReplayKit proof
+    instance_type: mac_mini_m2
+    max_build_duration: 12
+    environment:
+      xcode: latest
+    scripts:
+      - name: Compile generic iPhone app and broadcast extension
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -project ios/OCRProof.xcodeproj -scheme OCRProof -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$CM_BUILD_DIR/derived" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package and audit unsigned IPA
+        script: |
+          set -euo pipefail
+          mkdir -p "$CM_BUILD_DIR/qualification/Payload" "$CM_BUILD_DIR/artifacts"
+          cp -R "$CM_BUILD_DIR/derived/Build/Products/Release-iphoneos/OCRProof.app" "$CM_BUILD_DIR/qualification/Payload/"
+          cd "$CM_BUILD_DIR/qualification"
+          python3 ../ci/verify-proof.py Payload/OCRProof.app | tee ../artifacts/verification.txt
+          zip -qry ../artifacts/OCRProof-unsigned.ipa Payload
+          cd ../artifacts
+          unzip -tq OCRProof-unsigned.ipa
+          shasum -a 256 OCRProof-unsigned.ipa | tee OCRProof-unsigned.ipa.sha256
+    artifacts:
+      - artifacts/OCRProof-unsigned.ipa
+      - artifacts/OCRProof-unsigned.ipa.sha256
+      - artifacts/verification.txt
