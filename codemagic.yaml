@@ -5,6 +5,8 @@ workflows:
     max_build_duration: 12
     environment:
       xcode: latest
+      groups:
+        - github_ci_bridge
     triggering:
       events:
         - push
@@ -14,6 +16,16 @@ workflows:
           source: true
       cancel_previous_builds: true
     scripts:
+      - name: Report pending build
+        script: |
+          set -euo pipefail
+          state=pending
+          description='Codemagic build started'
+          curl --fail --silent --show-error --max-time 20 -X POST \
+            -H "Authorization: Bearer $GITHUB_STATUS_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/mahliksealey-del/ios-ocr-proof-build/statuses/$CM_COMMIT" \
+            -d "{\"state\":\"$state\",\"context\":\"codemagic/unsigned-proof\",\"description\":\"$description\",\"target_url\":\"https://codemagic.io/app/6b2694e8daf0d11922f95fde/build/$CM_BUILD_ID\"}" >/dev/null
       - name: Compile generic iPhone app and broadcast extension
         script: |
           set -euo pipefail
@@ -34,3 +46,20 @@ workflows:
       - artifacts/OCRProof-unsigned.ipa
       - artifacts/OCRProof-unsigned.ipa.sha256
       - artifacts/verification.txt
+    publishing:
+      scripts:
+        - name: Report final build result
+          script: |
+            set -euo pipefail
+            if [ "${CM_BUILD_STEP_STATUS:-failure}" = "success" ]; then
+              state=success
+              description='Codemagic build passed'
+            else
+              state=failure
+              description='Codemagic build failed'
+            fi
+            curl --fail --silent --show-error --max-time 20 -X POST \
+              -H "Authorization: Bearer $GITHUB_STATUS_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/mahliksealey-del/ios-ocr-proof-build/statuses/$CM_COMMIT" \
+              -d "{\"state\":\"$state\",\"context\":\"codemagic/unsigned-proof\",\"description\":\"$description\",\"target_url\":\"https://codemagic.io/app/6b2694e8daf0d11922f95fde/build/$CM_BUILD_ID\"}" >/dev/null
