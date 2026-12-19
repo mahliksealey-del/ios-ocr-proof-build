@@ -42,6 +42,8 @@ workflows:
           cd ../artifacts
           unzip -tq OCRProof-unsigned.ipa
           shasum -a 256 OCRProof-unsigned.ipa | tee OCRProof-unsigned.ipa.sha256
+      - name: Mark compilation and audit successful
+        script: touch "$HOME/mercury-proof-success"
     artifacts:
       - artifacts/OCRProof-unsigned.ipa
       - artifacts/OCRProof-unsigned.ipa.sha256
@@ -51,7 +53,7 @@ workflows:
         - name: Report final build result
           script: |
             set -euo pipefail
-            if [ "${CM_BUILD_STEP_STATUS:-failure}" = "success" ]; then
+            if [ -f "$HOME/mercury-proof-success" ]; then
               state=success
               description='Codemagic build passed'
             else
